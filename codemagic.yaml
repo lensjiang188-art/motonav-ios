@@ -14,8 +14,10 @@ workflows:
           pod --version
       - name: Unpack source bundle
         script: unzip -o -q ios_build_bundle.zip
-      - name: Pod install
-        script: pod install
+      - name: Unpack offline Pods (arm64)
+        script: |
+          unzip -o -q pods_arm64.zip
+          test -f Pods/Manifest.lock || { echo "Missing Pods/Manifest.lock"; exit 1; }
       - name: Build unsigned iphoneos app
         script: |
           xcodebuild -workspace MotoNav.xcworkspace \
