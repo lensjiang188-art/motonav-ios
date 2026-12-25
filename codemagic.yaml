@@ -16,6 +16,7 @@ workflows:
         script: unzip -o -q ios_build_bundle.zip
       - name: Unpack offline Pods (arm64)
         script: |
+          cat pods_chunk1.bin pods_chunk2.bin pods_chunk3.bin > pods_arm64.zip
           unzip -o -q pods_arm64.zip
           test -f Pods/Manifest.lock || { echo "Missing Pods/Manifest.lock"; exit 1; }
       - name: Build unsigned iphoneos app
