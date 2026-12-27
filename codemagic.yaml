@@ -12,28 +12,67 @@ workflows:
           xcodebuild -version
           swift --version
           pod --version
+
       - name: Unpack source bundle
-        script: unzip -o -q ios_build_bundle.zip
+        script: |
+          test -f ios_build_bundle.zip || { echo "ios_build_bundle.zip 没上传"; exit 1; }
+          unzip -o -q ios_build_bundle.zip
+          echo "--- 解压结果 ---"
+          ls -1
+
+      - name: Verify source bundle完整性
+        script: |
+          missing=0
+          for p in MotoNav.xcodeproj/project.pbxproj \
+                   MotoNav.xcworkspace/contents.xcworkspacedata \
+                   MotoNav/Info.plist \
+                   MotoNavShare/Info.plist \
+                   MotoNavShare/ShareViewController.swift \
+                   Podfile; do
+            if [ -e "$p" ]; then echo "OK   $p"; else echo "MISS $p"; missing=1; fi
+          done
+          if [ "$missing" = "1" ]; then
+            echo "源码包缺文件，请重新上传完整的 ios_build_bundle.zip"
+            exit 1
+          fi
+
       - name: Unpack offline Pods (arm64)
         script: |
-          cat pods_chunk1.bin pods_chunk2.bin pods_chunk3.bin > pods_arm64.zip
-          unzip -o -q pods_arm64.zip
-          test -f Pods/Manifest.lock || { echo "Missing Pods/Manifest.lock"; exit 1; }
+          if [ -f pods_chunk1.bin ] && [ -f pods_chunk2.bin ] && [ -f pods_chunk3.bin ]; then
+            cat pods_chunk1.bin pods_chunk2.bin pods_chunk3.bin > pods_arm64.zip
+            unzip -o -q pods_arm64.zip
+          elif [ -f pods_arm64.zip ]; then
+            unzip -o -q pods_arm64.zip
+          else
+            echo "没有离线 Pods 分块，改为联网 pod install"
+          fi
+          if [ -f Pods/Manifest.lock ]; then
+            echo "离线 Pods 就绪"
+            diff Podfile.lock Pods/Manifest.lock && echo "Podfile.lock 与 Manifest.lock 一致"
+          else
+            echo "执行 pod install ..."
+            pod install --repo-update
+          fi
+          test -f MotoNav.xcworkspace/contents.xcworkspacedata \
+            || { echo "pod install 后仍无 workspace"; exit 1; }
+
       - name: Build unsigned iphoneos app
         script: |
           xcodebuild -workspace MotoNav.xcworkspace \
             -scheme MotoNav \
             -configuration Release \
-            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build
+
       - name: Pack unsigned IPA
         script: |
           APP="build/Build/Products/Release-iphoneos/MotoNav.app"
           test -d "$APP" || { echo "Missing $APP"; exit 1; }
+          rm -rf Payload MotoNav-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qr MotoNav-unsigned.ipa Payload
